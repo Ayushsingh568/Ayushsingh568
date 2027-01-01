@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Generate Tokyo Night SVG stats cards for a GitHub profile README.
+
+Uses only Python standard library and the built-in GITHUB_TOKEN provided
+by GitHub Actions (no personal access tokens or third-party services needed).
+"""
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+USERNAME = os.environ.get("GITHUB_USERNAME", "Ayushsingh568")
+TOKEN = os.environ.get("GITHUB_TOKEN", "")
+OUTPUT_DIR = Path(os.environ.get("OUTPUT_DIR", "assets"))
+
+QUERY = """
+query($login: String!) {
+  user(login: $login) {
+    name
+    login
+    followers { totalCount }
+    repositories(first: 100, ownerAffiliations: OWNER, isFork: false, privacy: PUBLIC) {
+      totalCount
+      nodes {
+        name
+        stargazerCount
+        forkCount
+        languages(first: 10, orderBy: {field: SIZE, direction: DESC}) {
+          edges {
+            size
+            node {
+              name
+              color
+            }
+          }
+        }
+      }
+    }
+    contributionsCollection {
+      totalCommitContributions
+      restrictedContributionsCount
+      totalPullRequestContributions
+      totalIssueContributions
+      totalRepositoryContributions
+    }
+    pullRequests(first: 1) { totalCount }
+    issues(first: 1) { totalCount }
+  }
+}
+"""
+
+# Tokyo Night palette matching the user's previous theme
+BG = "#1a1b27"
+BORDER = "#2f354a"
+TITLE = "#70a5fd"
+TEXT = "#c0caf5"
+MUTED = "#a9b1d6"
+ACCENT = "#38bdae"
+TRACK = "#292e42"
+
+# Languages excluded from the top-languages bar chart if empty
+DEFAULT_COLOR = "#70a5fd"
+
+
+def fetch_github_data(username: str, token: str) -> dict:
+    payload = json.dumps({"query": QUERY, "variables": {"login": username}}).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "github-profile-stats-generator",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    req = urllib.request.Request(
+        "https://api.github.com/graphql",
+        data=payload,
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"GitHub GraphQL error {exc.code}: {err_body}") from exc
+
+    if body.get("errors"):
+        raise RuntimeError(f"GraphQL errors: {body['errors']}")
+    return body["data"]["user"]
+
+
+def xml_escape(text: str) -> str:
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&apos;")
+    )
+
+
+def render_stats_svg(user: dict) -> str:
+    display_name = user.get("name") or user["login"]
+    repos = user["repositories"]["nodes"]
+    public_repos = user["repositories"]["totalCount"]
+    total_stars = sum(r.get("stargazerCount", 0) for r in repos)
+    contrib = user["contributionsCollection"]
+    commits = contrib["totalCommitContributions"] + contrib["restrictedContributionsCount"]
+    total_prs = user["pullRequests"]["totalCount"]
+    total_issues = user["issues"]["totalCount"]
+    followers = user["followers"]["totalCount"]
+
+    rows = [
+        ("Total Commits (1y)", commits),
+        ("Public Repos", public_repos),
+        ("Total Stars", total_stars),
+        ("Total PRs", total_prs),
+        ("Total Issues", total_issues),
+        ("Followers", followers),
+    ]
+
+    row_lines = []
+    y = 66
+    for label, value in rows:
+        row_lines.append(
+            f'  <text x="25" y="{y}" class="label">{xml_escape(label)}</text>\n'
+            f'  <text x="260" y="{y}" class="value">{xml_escape(f"{value:,}")}</text>'
+        )
+        y += 24
+
+    # Simple contribution ring indicator on the right
+    ring_score = min(100, int((commits / 200) * 100)) if commits > 0 else 0
+    radius = 40
+    circumference = 2 * 3.14159265 * radius
+    dash = circumference * (ring_score / 100)
+    gap = circumference - dash
+
+    return f"""<svg width="450" height="205" viewBox="0 0 450 205" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="titleId">
+  <title id="titleId">{xml_escape(display_name)}'s GitHub Stats</title>
+  <style>
+    .title {{ font: 600 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: {TITLE}; }}
+    .label {{ font: 600 13.5px 'Segoe UI', Ubuntu, Sans-Serif; fill: {MUTED}; }}
+    .value {{ font: 700 13.5px 'Segoe UI', Ubuntu, Sans-Serif; fill: {TEXT}; text-anchor: end; }}
+    .ring-text {{ font: 700 16px 'Segoe UI', Ubuntu, Sans-Serif; fill: {ACCENT}; text-anchor: middle; dominant-baseline: central; }}
+    .ring-sub {{ font: 600 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: {MUTED}; text-anchor: middle; }}
+  </style>
+  <rect x="0.5" y="0.5" rx="8" width="449" height="204" fill="{BG}" stroke="{BORDER}"/>
+  <text x="25" y="34" class="title">{xml_escape(display_name)}'s GitHub Stats</text>
+{chr(10).join(row_lines)}
+  <g transform="translate(362, 114)">
+    <circle cx="0" cy="0" r="{radius}" stroke="{TRACK}" stroke-width="6" fill="none"/>
+    <circle cx="0" cy="0" r="{radius}" stroke="{ACCENT}" stroke-width="6" fill="none"
+            stroke-linecap="round" stroke-dasharray="{dash:.1f} {gap:.1f}"
+            transform="rotate(-90)"/>
+    <text x="0" y="-2" class="ring-text">{commits:,}</text>
+    <text x="0" y="56" class="ring-sub">commits</text>
+  </g>
+</svg>
+"""
+
+
+def render_top_langs_svg(user: dict, max_langs: int = 5) -> str:
+    totals: dict[str, dict] = {}
+    for repo in user["repositories"]["nodes"]:
+        for edge in repo.get("languages", {}).get("edges", []):
+            name = edge["node"]["name"]
+            color = edge["node"].get("color") or DEFAULT_COLOR
+            size = edge["size"]
+            if name not in totals:
+                totals[name] = {"size": 0, "color": color}
+            totals[name]["size"] += size
+
+    grand_total = sum(v["size"] for v in totals.values()) or 1
+    top = sorted(totals.items(), key=lambda item: item[1]["size"], reverse=True)[:max_langs]
+    shown_total = sum(v["size"] for _, v in top) or 1
+
+    # Horizontal stacked bar
+    bar_x, bar_y, bar_w, bar_h = 25, 52, 400, 10
+    cur_x = float(bar_x)
+    segments = []
+    for name, meta in top:
+        seg_w = (meta["size"] / shown_total) * bar_w
+        if seg_w > 0:
+            segments.append(
+                f'    <rect x="{cur_x:.2f}" y="{bar_y}" width="{seg_w:.2f}" height="{bar_h}" fill="{meta["color"]}"/>'
+            )
+            cur_x += seg_w
+
+    # Two-column legend
+    legend_items = []
+    for idx, (name, meta) in enumerate(top):
+        pct = (meta["size"] / grand_total) * 100
+        col = idx % 2
+        row = idx // 2
+        lx = 25 + col * 205
+        ly = 86 + row * 28
+        legend_items.append(
+            f'  <circle cx="{lx + 5}" cy="{ly - 4}" r="5" fill="{meta["color"]}"/>\n'
+            f'  <text x="{lx + 17}" y="{ly}" class="lang">{xml_escape(name)} '
+            f'<tspan class="pct">{pct:.1f}%</tspan></text>'
+        )
+
+    rows_count = (len(top) + 1) // 2
+    height = max(145, 92 + rows_count * 28)
+
+    return f"""<svg width="450" height="{height}" viewBox="0 0 450 {height}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="titleId">
+  <title id="titleId">Most Used Languages</title>
+  <defs>
+    <clipPath id="barClip">
+      <rect x="{bar_x}" y="{bar_y}" width="{bar_w}" height="{bar_h}" rx="5"/>
+    </clipPath>
+  </defs>
+  <style>
+    .title {{ font: 600 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: {TITLE}; }}
+    .lang {{ font: 600 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: {TEXT}; }}
+    .pct {{ font: 400 12.5px 'Segoe UI', Ubuntu, Sans-Serif; fill: {MUTED}; }}
+  </style>
+  <rect x="0.5" y="0.5" rx="8" width="449" height="{height - 1}" fill="{BG}" stroke="{BORDER}"/>
+  <text x="25" y="34" class="title">Most Used Languages</text>
+  <g clip-path="url(#barClip)">
+    <rect x="{bar_x}" y="{bar_y}" width="{bar_w}" height="{bar_h}" fill="{TRACK}"/>
+{chr(10).join(segments)}
+  </g>
+{chr(10).join(legend_items)}
+</svg>
+"""
+
+
+def main() -> int:
+    user = fetch_github_data(USERNAME, TOKEN)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    (OUTPUT_DIR / "stats.svg").write_text(render_stats_svg(user), encoding="utf-8")
+    (OUTPUT_DIR / "top-langs.svg").write_text(render_top_langs_svg(user), encoding="utf-8")
+    print(f"Generated stats SVGs for {USERNAME} in {OUTPUT_DIR}/")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
