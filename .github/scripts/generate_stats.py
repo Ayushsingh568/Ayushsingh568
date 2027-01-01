@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Tokyo Night SVG stats cards for a GitHub profile README.
+"""Generate equal-height Tokyo Night SVG stats cards for a GitHub profile README.
 
 Uses only Python standard library and the built-in GITHUB_TOKEN provided
 by GitHub Actions (no personal access tokens or third-party services needed).
@@ -52,7 +52,7 @@ query($login: String!) {
 }
 """
 
-# Tokyo Night palette matching the user's previous theme
+# Tokyo Night palette
 BG = "#1a1b27"
 BORDER = "#2f354a"
 TITLE = "#70a5fd"
@@ -60,9 +60,10 @@ TEXT = "#c0caf5"
 MUTED = "#a9b1d6"
 ACCENT = "#38bdae"
 TRACK = "#292e42"
-
-# Languages excluded from the top-languages bar chart if empty
 DEFAULT_COLOR = "#70a5fd"
+
+CARD_WIDTH = 450
+CARD_HEIGHT = 185
 
 
 def fetch_github_data(username: str, token: str) -> dict:
@@ -115,32 +116,37 @@ def render_stats_svg(user: dict) -> str:
     total_issues = user["issues"]["totalCount"]
     followers = user["followers"]["totalCount"]
 
+    # Show core metrics and auto-hide zero-value optional metrics
     rows = [
         ("Total Commits (1y)", commits),
-        ("Public Repos", public_repos),
-        ("Total Stars", total_stars),
         ("Total PRs", total_prs),
-        ("Total Issues", total_issues),
-        ("Followers", followers),
+        ("Public Repos", public_repos),
     ]
+    if total_stars > 0:
+        rows.append(("Total Stars", total_stars))
+    if total_issues > 0:
+        rows.append(("Total Issues", total_issues))
+    rows.append(("Followers", followers))
 
+    # Vertically center rows between header and bottom edge
+    top_y = 68 if len(rows) <= 4 else 62
+    step_y = 28 if len(rows) <= 4 else 24 if len(rows) == 5 else 21
     row_lines = []
-    y = 66
+    y = top_y
     for label, value in rows:
         row_lines.append(
             f'  <text x="25" y="{y}" class="label">{xml_escape(label)}</text>\n'
-            f'  <text x="260" y="{y}" class="value">{xml_escape(f"{value:,}")}</text>'
+            f'  <text x="262" y="{y}" class="value">{xml_escape(f"{value:,}")}</text>'
         )
-        y += 24
+        y += step_y
 
-    # Simple contribution ring indicator on the right
     ring_score = min(100, int((commits / 200) * 100)) if commits > 0 else 0
     radius = 40
     circumference = 2 * 3.14159265 * radius
     dash = circumference * (ring_score / 100)
     gap = circumference - dash
 
-    return f"""<svg width="450" height="205" viewBox="0 0 450 205" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="titleId">
+    return f"""<svg width="{CARD_WIDTH}" height="{CARD_HEIGHT}" viewBox="0 0 {CARD_WIDTH} {CARD_HEIGHT}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="titleId">
   <title id="titleId">{xml_escape(display_name)}'s GitHub Stats</title>
   <style>
     .title {{ font: 600 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: {TITLE}; }}
@@ -149,10 +155,10 @@ def render_stats_svg(user: dict) -> str:
     .ring-text {{ font: 700 16px 'Segoe UI', Ubuntu, Sans-Serif; fill: {ACCENT}; text-anchor: middle; dominant-baseline: central; }}
     .ring-sub {{ font: 600 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: {MUTED}; text-anchor: middle; }}
   </style>
-  <rect x="0.5" y="0.5" rx="8" width="449" height="204" fill="{BG}" stroke="{BORDER}"/>
+  <rect x="0.5" y="0.5" rx="8" width="{CARD_WIDTH - 1}" height="{CARD_HEIGHT - 1}" fill="{BG}" stroke="{BORDER}"/>
   <text x="25" y="34" class="title">{xml_escape(display_name)}'s GitHub Stats</text>
 {chr(10).join(row_lines)}
-  <g transform="translate(362, 114)">
+  <g transform="translate(362, 102)">
     <circle cx="0" cy="0" r="{radius}" stroke="{TRACK}" stroke-width="6" fill="none"/>
     <circle cx="0" cy="0" r="{radius}" stroke="{ACCENT}" stroke-width="6" fill="none"
             stroke-linecap="round" stroke-dasharray="{dash:.1f} {gap:.1f}"
@@ -179,8 +185,7 @@ def render_top_langs_svg(user: dict, max_langs: int = 5) -> str:
     top = sorted(totals.items(), key=lambda item: item[1]["size"], reverse=True)[:max_langs]
     shown_total = sum(v["size"] for _, v in top) or 1
 
-    # Horizontal stacked bar
-    bar_x, bar_y, bar_w, bar_h = 25, 52, 400, 10
+    bar_x, bar_y, bar_w, bar_h = 25, 54, 400, 10
     cur_x = float(bar_x)
     segments = []
     for name, meta in top:
@@ -191,24 +196,20 @@ def render_top_langs_svg(user: dict, max_langs: int = 5) -> str:
             )
             cur_x += seg_w
 
-    # Two-column legend
     legend_items = []
     for idx, (name, meta) in enumerate(top):
         pct = (meta["size"] / grand_total) * 100
         col = idx % 2
         row = idx // 2
         lx = 25 + col * 205
-        ly = 86 + row * 28
+        ly = 96 + row * 30
         legend_items.append(
             f'  <circle cx="{lx + 5}" cy="{ly - 4}" r="5" fill="{meta["color"]}"/>\n'
             f'  <text x="{lx + 17}" y="{ly}" class="lang">{xml_escape(name)} '
             f'<tspan class="pct">{pct:.1f}%</tspan></text>'
         )
 
-    rows_count = (len(top) + 1) // 2
-    height = max(145, 92 + rows_count * 28)
-
-    return f"""<svg width="450" height="{height}" viewBox="0 0 450 {height}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="titleId">
+    return f"""<svg width="{CARD_WIDTH}" height="{CARD_HEIGHT}" viewBox="0 0 {CARD_WIDTH} {CARD_HEIGHT}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="titleId">
   <title id="titleId">Most Used Languages</title>
   <defs>
     <clipPath id="barClip">
@@ -220,7 +221,7 @@ def render_top_langs_svg(user: dict, max_langs: int = 5) -> str:
     .lang {{ font: 600 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: {TEXT}; }}
     .pct {{ font: 400 12.5px 'Segoe UI', Ubuntu, Sans-Serif; fill: {MUTED}; }}
   </style>
-  <rect x="0.5" y="0.5" rx="8" width="449" height="{height - 1}" fill="{BG}" stroke="{BORDER}"/>
+  <rect x="0.5" y="0.5" rx="8" width="{CARD_WIDTH - 1}" height="{CARD_HEIGHT - 1}" fill="{BG}" stroke="{BORDER}"/>
   <text x="25" y="34" class="title">Most Used Languages</text>
   <g clip-path="url(#barClip)">
     <rect x="{bar_x}" y="{bar_y}" width="{bar_w}" height="{bar_h}" fill="{TRACK}"/>
@@ -236,7 +237,7 @@ def main() -> int:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUTPUT_DIR / "stats.svg").write_text(render_stats_svg(user), encoding="utf-8")
     (OUTPUT_DIR / "top-langs.svg").write_text(render_top_langs_svg(user), encoding="utf-8")
-    print(f"Generated stats SVGs for {USERNAME} in {OUTPUT_DIR}/")
+    print(f"Generated equal-height stats SVGs for {USERNAME} in {OUTPUT_DIR}/")
     return 0
 
 
