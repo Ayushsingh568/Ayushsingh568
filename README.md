@@ -29,9 +29,6 @@ I build full-stack web applications, AI-powered tools, and desktop utilities —
 
 | Project | Description | Links |
 | :--- | :--- | :--- |
-| **VC Intelligence Platform** | AI scout for venture capital firms with company discovery, live web enrichment, and signal detection | [Repo](https://github.com/Ayushsingh568/VC-Intelligence-Platform) |
-| **Project Trackr** | Multi-view project management app with Kanban, list, and Gantt views, custom drag-and-drop, and virtual scrolling | [Repo](https://github.com/Ayushsingh568/Project-trackr) · [Live](https://project-trackr-pi.vercel.app) |
-| **Finance Dashboard** | Responsive personal finance tracker for monitoring balances, transactions, and category spending patterns | [Repo](https://github.com/Ayushsingh568/finance-dashboard) · [Live](https://finance-dashboard-brown-two.vercel.app) |
 | **VoyageValt** | AI-powered travel planner generating day-wise itineraries, hotel picks, routes, and weather insights | [Repo](https://github.com/Ayushsingh568/Voyage-Valt) |
 | **Result Processing System** | Desktop app built with Java Swing, JDBC, and Supabase PostgreSQL for marks processing and PDF/Excel reports | [Repo](https://github.com/Ayushsingh568/Result_Processing_System) |
 | **Voice-Based AI Assistant** | Voice-controlled React assistant for opening websites, managing calendar events, and quick commands | [Repo](https://github.com/Ayushsingh568/voice_based-ai-assistant) |
