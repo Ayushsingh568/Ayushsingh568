@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate equal-height Tokyo Night SVG stats cards for a GitHub profile README.
 
-Uses only Python standard library and the built-in GITHUB_TOKEN provided
-by GitHub Actions (no personal access tokens or third-party services needed).
+Shows a clear distinction between Public and Private contributions using only
+Python stdlib and GitHub Actions' built-in GITHUB_TOKEN (zero PATs needed).
 """
 
 import json
@@ -41,9 +41,9 @@ query($login: String!) {
     }
     contributionsCollection {
       totalCommitContributions
+      restrictedContributionsCount
       totalPullRequestContributions
       totalIssueContributions
-      totalRepositoryContributions
     }
   }
 }
@@ -108,26 +108,24 @@ def render_stats_svg(user: dict) -> str:
     public_repos = user["repositories"]["totalCount"]
     total_stars = sum(r.get("stargazerCount", 0) for r in repos)
     contrib = user["contributionsCollection"]
-    commits = contrib["totalCommitContributions"]
-    total_prs = contrib["totalPullRequestContributions"]
-    total_issues = contrib["totalIssueContributions"]
+    public_commits = contrib["totalCommitContributions"]
+    private_commits = contrib["restrictedContributionsCount"]
+    total_commits = public_commits + private_commits
+    public_prs = contrib["totalPullRequestContributions"]
     followers = user["followers"]["totalCount"]
 
-    # Show core metrics and auto-hide zero-value optional metrics
     rows = [
-        ("Total Commits (1y)", commits),
-        ("Total PRs", total_prs),
+        ("Public Commits (1y)", public_commits),
+        ("Private Commits (1y)", private_commits),
+        ("Public PRs", public_prs),
         ("Public Repos", public_repos),
     ]
     if total_stars > 0:
         rows.append(("Total Stars", total_stars))
-    if total_issues > 0:
-        rows.append(("Total Issues", total_issues))
     rows.append(("Followers", followers))
 
-    # Vertically center rows between header and bottom edge
-    top_y = 68 if len(rows) <= 4 else 62
-    step_y = 28 if len(rows) <= 4 else 24 if len(rows) == 5 else 21
+    top_y = 62 if len(rows) == 5 else 59
+    step_y = 24 if len(rows) == 5 else 21
     row_lines = []
     y = top_y
     for label, value in rows:
@@ -137,31 +135,41 @@ def render_stats_svg(user: dict) -> str:
         )
         y += step_y
 
-    ring_score = min(100, int((commits / 200) * 100)) if commits > 0 else 0
+    # Segmented ring showing public vs private share of total commits
     radius = 40
     circumference = 2 * 3.14159265 * radius
-    dash = circumference * (ring_score / 100)
-    gap = circumference - dash
+    total_for_ring = total_commits or 1
+    pub_dash = circumference * (public_commits / total_for_ring)
+    priv_dash = circumference * (private_commits / total_for_ring)
 
     return f"""<svg width="{CARD_WIDTH}" height="{CARD_HEIGHT}" viewBox="0 0 {CARD_WIDTH} {CARD_HEIGHT}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="titleId">
   <title id="titleId">{xml_escape(display_name)}'s GitHub Stats</title>
   <style>
     .title {{ font: 600 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: {TITLE}; }}
-    .label {{ font: 600 13.5px 'Segoe UI', Ubuntu, Sans-Serif; fill: {MUTED}; }}
-    .value {{ font: 700 13.5px 'Segoe UI', Ubuntu, Sans-Serif; fill: {TEXT}; text-anchor: end; }}
-    .ring-text {{ font: 700 16px 'Segoe UI', Ubuntu, Sans-Serif; fill: {ACCENT}; text-anchor: middle; dominant-baseline: central; }}
+    .label {{ font: 600 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: {MUTED}; }}
+    .value {{ font: 700 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: {TEXT}; text-anchor: end; }}
+    .ring-text {{ font: 700 16px 'Segoe UI', Ubuntu, Sans-Serif; fill: {TEXT}; text-anchor: middle; dominant-baseline: central; }}
     .ring-sub {{ font: 600 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: {MUTED}; text-anchor: middle; }}
+    .legend {{ font: 600 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: {MUTED}; }}
   </style>
   <rect x="0.5" y="0.5" rx="8" width="{CARD_WIDTH - 1}" height="{CARD_HEIGHT - 1}" fill="{BG}" stroke="{BORDER}"/>
   <text x="25" y="34" class="title">{xml_escape(display_name)}'s GitHub Stats</text>
 {chr(10).join(row_lines)}
-  <g transform="translate(362, 102)">
+  <g transform="translate(362, 92)">
     <circle cx="0" cy="0" r="{radius}" stroke="{TRACK}" stroke-width="6" fill="none"/>
     <circle cx="0" cy="0" r="{radius}" stroke="{ACCENT}" stroke-width="6" fill="none"
-            stroke-linecap="round" stroke-dasharray="{dash:.1f} {gap:.1f}"
+            stroke-dasharray="{pub_dash:.1f} {circumference:.1f}"
             transform="rotate(-90)"/>
-    <text x="0" y="-2" class="ring-text">{commits:,}</text>
-    <text x="0" y="56" class="ring-sub">commits</text>
+    <circle cx="0" cy="0" r="{radius}" stroke="{TITLE}" stroke-width="6" fill="none"
+            stroke-dasharray="{priv_dash:.1f} {circumference:.1f}"
+            stroke-dashoffset="{-pub_dash:.1f}"
+            transform="rotate(-90)"/>
+    <text x="0" y="-2" class="ring-text">{total_commits:,}</text>
+    <text x="0" y="54" class="ring-sub">total commits</text>
+    <circle cx="-38" cy="72" r="3.5" fill="{ACCENT}"/>
+    <text x="-30" y="75.5" class="legend">Public</text>
+    <circle cx="10" cy="72" r="3.5" fill="{TITLE}"/>
+    <text x="18" y="75.5" class="legend">Private</text>
   </g>
 </svg>
 """
@@ -234,7 +242,7 @@ def main() -> int:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUTPUT_DIR / "stats.svg").write_text(render_stats_svg(user), encoding="utf-8")
     (OUTPUT_DIR / "top-langs.svg").write_text(render_top_langs_svg(user), encoding="utf-8")
-    print(f"Generated equal-height stats SVGs for {USERNAME} in {OUTPUT_DIR}/")
+    print(f"Generated equal-height public/private stats SVGs for {USERNAME} in {OUTPUT_DIR}/")
     return 0
 
 
