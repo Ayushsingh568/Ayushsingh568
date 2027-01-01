@@ -41,13 +41,10 @@ query($login: String!) {
     }
     contributionsCollection {
       totalCommitContributions
-      restrictedContributionsCount
       totalPullRequestContributions
       totalIssueContributions
       totalRepositoryContributions
     }
-    pullRequests(first: 1) { totalCount }
-    issues(first: 1) { totalCount }
   }
 }
 """
@@ -111,9 +108,9 @@ def render_stats_svg(user: dict) -> str:
     public_repos = user["repositories"]["totalCount"]
     total_stars = sum(r.get("stargazerCount", 0) for r in repos)
     contrib = user["contributionsCollection"]
-    commits = contrib["totalCommitContributions"] + contrib["restrictedContributionsCount"]
-    total_prs = user["pullRequests"]["totalCount"]
-    total_issues = user["issues"]["totalCount"]
+    commits = contrib["totalCommitContributions"]
+    total_prs = contrib["totalPullRequestContributions"]
+    total_issues = contrib["totalIssueContributions"]
     followers = user["followers"]["totalCount"]
 
     # Show core metrics and auto-hide zero-value optional metrics
